@@ -1,0 +1,16 @@
+.DS_Store
+*.o
+*.a
+*.dSYM/
+__pycache__/
+*.pyc
+nokelvin_verify
+nokelvin_verify_asan
+build/
+build-*/
+firmware/build/
+firmware/build-*/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/dependencies.lock
+firmware/managed_components/
