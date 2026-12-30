@@ -41,3 +41,9 @@ check: p10 nm test asan
 clean:
 	rm -f nokelvin_verify nokelvin_verify_asan $(CORE_OBJS)
 	rm -rf nokelvin_verify_asan.dSYM tests/__pycache__
+
+.PHONY: tx_test
+tx_test:
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -Wpedantic -Wconversion -Wshadow -fsanitize=address,undefined -Iinclude src/softsim_gate.c src/nokelvin_tx_step.c tests/test_tx_variant.c -lm -o /tmp/NoKelvin_tx_test
+	/tmp/NoKelvin_tx_test
+	rm -f /tmp/NoKelvin_tx_test

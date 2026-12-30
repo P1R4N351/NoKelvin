@@ -117,3 +117,25 @@ Live indoor lab (USB-cabled SenseCAP Watcher) capture via `watcher-vui 2.11.29` 
 - **Manchester thermal-clock packets (null result on SenseCAP Watcher):** `pkt_0p5bps` (`active = false`, `SNR = -5.90 dB`), `pkt_1p0bps` (`active = false`, `SNR = -3.57 dB`), `null_ctrl` (`active = false`, `SNR = -6.67 dB`). Watcher's much larger board thermal mass (`τ_th = 47.75 s`) and weaker die-to-crystal coupling (`-11.32 ppb/°C`) prevented the `0.50/1.00 bps` thermal-modulation packets from exceeding the detection threshold during the `66 s` run.
 
 `nokelvin-watcher-ota2-v1.0.1.bin`: `438,992 B`, SHA-256 `ca14263de7cc965f19f4ce9e69b3ec110a78349c198521a3ce5bd084a4805b45`, `no_tx.cmake` PASS.
+
+---
+
+## Receive-Only (Default) vs Opt-In SoftSIM-Gated `RX/TX` Variant (`v1.1.0`)
+
+- **Default build (`-DSDR_ENABLE_TX=OFF`):** 100% receive-only, enforced post-link by `no_tx.cmake` (`0` `esp_sdr_tx_*` / `esp_sdr_dac_*` symbols).
+- **Opt-in `RX/TX` build (`-DSDR_ENABLE_TX=ON`):** Links `nokelvin_tx_step.{h,c}` and `softsim_gate.{h,c}` (`0 B` static `.data/.bss`, zero compiled-in credentials). All TX operations **fail closed with `-EACCES`** until a valid 130-hex Onomondo/NoModem SoftSIM TLV is loaded into volatile RAM at runtime (e.g., via [`sim2softsim`](https://github.com/P1R4N351/sim2softsim) `uart_load.py`).
+- **Capability:** Evaluates controlled PA TX burst thermal step-response transfer (`49 -> 53 °C`, `0 -> -3646 ppb` = `-911.5 ppb/°C` measured indoors).
+- **Measured indoor bench benchmarks (SenseCAP Watcher, ESP32-S3, 8 MB Octal PSRAM, Band 2 / n25 `PCI 156`, `PLMN 302-720`):**
+  - 4G LTE B2 (`1937.5 / 1857.5 MHz`): `rar_ta=23–24` (`1,795.6–1,873.7 m`), `0 -> -3646 -> -2460 ppb` (`49–53 °C`), `cal=-4..+9` (`lr=0`), `rar_us=14.30–14.98 ms`, `enc_us=3.07–3.22 ms`, `4/5` `ph=1, ul=1` (`snr=8.7–13.9 dB`). Honest null: `got_ip=false` (`rar_us` alone exceeds `k=1` `13.0 ms` and `k=0` `5.0 ms` budgets).
+  - 5G NR n25 (`1975.450 / 1890.320 MHz`): `3/3` SIB1 (`101 B`, CRC `62c6008e`), `3/3` Octal-PSRAM PRACH TX (`gain=12, 15, 17`, `err=0`). Honest null: `rc=-116` (no NR RAR in `ra_win=10`).
+
+```sh
+# Host tests (ASan/UBSan + zero .data/.bss)
+make tx_test
+
+# Default receive-only firmware (no_tx.cmake enforced)
+idf.py -C firmware -B build-rx -DIDF_TARGET=esp32s3 build
+
+# Opt-in SoftSIM-gated RX/TX firmware
+idf.py -C firmware -B build-tx -DIDF_TARGET=esp32s3 -DSDR_ENABLE_TX=ON build
+```

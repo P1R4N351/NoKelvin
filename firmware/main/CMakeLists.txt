@@ -1,5 +1,7 @@
 idf_component_register(
     SRCS "app_main.c"
+         "../../src/nokelvin_tx_step.c"
+         "../../src/softsim_gate.c"
          "watcher_trial.c"
          "../../src/novsa_dsp.c"
          "../../src/novsa_sync.c"
