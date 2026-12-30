@@ -15,6 +15,7 @@
 #include "nokelvin.h"
 #include "nvs_flash.h"
 #include "sdr_os.h"
+#include "watcher_trial.h"
 
 #define NK_FRAME_CYC 2400000ULL
 #define NK_SLOT_FR   10U
@@ -241,25 +242,57 @@ static int probe_40m(nk_ctx_t *ctx, const novsa_cell_t *cell, uint64_t sf0_cyc,
 
 void app_main(void)
 {
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+	wt_ctx_t trial;
+	if (!watcher_trial_preflight(&trial)) return;
+#else
 	const esp_err_t ne = nvs_flash_init();
 	if (ne == ESP_ERR_NVS_NO_FREE_PAGES || ne == ESP_ERR_NVS_NEW_VERSION_FOUND) {
 		(void)nvs_flash_erase(); (void)nvs_flash_init();
 	}
+#endif
 	sdr_os_init();
-	if (esp_sdr_init() != 0) return;
+	if (esp_sdr_init() != 0) {
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+		watcher_trial_finish(&trial, "nokelvin_fw", "nokelvin", NULL,
+				     "{\"app\":\"nokelvin_fw\",\"v\":\"" NOKELVIN_VERSION "\",\"ok\":false,\"reason\":\"sdr_init\"}");
+#endif
+		return;
+	}
 	nk_ctx_t ctx = { 0 };
 	ctx.ws = (nokelvin_ws_t *)psram_calloc(1U, sizeof(*ctx.ws));
 	ctx.words = (uint32_t *)psram_calloc(ESP_SDR_RX_SPAN_MAX, sizeof(uint32_t));
 	ctx.iq40 = (int16_t *)psram_calloc(NK_UNPACK_N * 2U, sizeof(int16_t));
 	ctx.json = (char *)psram_calloc(NK_JSON_SZ, sizeof(char));
-	if (!ctx.ws || !ctx.words || !ctx.iq40 || !ctx.json) return;
+	if (!ctx.ws || !ctx.words || !ctx.iq40 || !ctx.json) {
+		free(ctx.ws); free(ctx.words); free(ctx.iq40); free(ctx.json);
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+		watcher_trial_finish(&trial, "nokelvin_fw", "nokelvin", NULL,
+				     "{\"app\":\"nokelvin_fw\",\"v\":\"" NOKELVIN_VERSION "\",\"ok\":false,\"reason\":\"oom\"}");
+#endif
+		return;
+	}
 	nokelvin_ws_init(ctx.ws);
 	novsa_cell_t cell; uint64_t sf0_cyc = 0ULL; int32_t ppb = 0, lo_res = 0;
 	uint32_t f_khz = 0U; float cfo_trk = 0.0f;
 	for (int i = 0; i < 4 && f_khz == 0U; i++) {
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+		if (watcher_trial_deadline_reached(&trial)) break;
+#endif
 		if (lock_lte(&ctx, g_pref_f[i], &cell, &sf0_cyc, &ppb)) f_khz = g_pref_f[i];
 	}
-	if (f_khz == 0U) { sdr_console_printf("[NOKELVIN] NO_CARRIER\n"); return; }
+	if (f_khz == 0U) {
+		sdr_console_printf("[NOKELVIN] NO_CARRIER\n");
+		free(ctx.ws); free(ctx.words); free(ctx.iq40); free(ctx.json);
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+		char sum[192];
+		(void)snprintf(sum, sizeof(sum),
+			       "{\"app\":\"nokelvin_fw\",\"v\":\"" NOKELVIN_VERSION "\",\"seq\":%lu,\"ok\":false,\"reason\":\"no_carrier\"}",
+			       (unsigned long)trial.seq);
+		watcher_trial_finish(&trial, "nokelvin_fw", "nokelvin", NULL, sum);
+#endif
+		return;
+	}
 	const uint64_t fcyc = (uint64_t)((int64_t)NK_FRAME_CYC * (1000000000LL + ppb) / 1000000000LL);
 	const int gain = probe_40m(&ctx, &cell, sf0_cyc, fcyc, f_khz, &lo_res, &cfo_trk);
 	temperature_sensor_handle_t tsens = NULL;
@@ -273,6 +306,9 @@ void app_main(void)
 	float dsp_max = 0.0f; int n_ok = 0;
 	const uint64_t lead_cyc = (uint64_t)NK_LEAD_US * 240ULL;
 	for (int k = 0; k < NOKELVIN_N_EPOCHS; k++) {
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+		if (watcher_trial_deadline_reached(&trial)) break;
+#endif
 		const uint8_t h_on = nokelvin_schedule_heater(k, NOKELVIN_TX_BYTE_A, NOKELVIN_TX_BYTE_B);
 		ctx.heater_mode = (int)h_on;
 		const uint64_t target = anchored ?
@@ -319,10 +355,21 @@ void app_main(void)
 	res.mean_sinr_db = (n_ok > 0) ? (float)(sinr_sum / (double)n_ok) : NAN;
 	res.dsp_ms_avg = (n_ok > 0) ? (float)(dsp_sum / (double)n_ok) : NAN;
 	res.dsp_ms_max = dsp_max;
+	bool json_ok = false;
 	if (nokelvin_analyze(ctx.ws, NOKELVIN_DT_S, &res) == 0 &&
 	    nokelvin_format_json(ctx.ws, &res, ctx.json, (int)NK_JSON_SZ) >= 0) {
 		sdr_console_printf("NOKELVIN_JSON=%s\n", ctx.json);
+		json_ok = true;
 	}
 	sdr_console_printf("[NOKELVIN] DONE\n");
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+	char sum[256];
+	(void)snprintf(sum, sizeof(sum),
+		       "{\"app\":\"nokelvin_fw\",\"v\":\"" NOKELVIN_VERSION "\",\"seq\":%lu,\"ok\":%s,\"f_khz\":%lu,\"n_ok\":%d,\"reason\":\"done\"}",
+		       (unsigned long)trial.seq, json_ok ? "true" : "false", (unsigned long)f_khz, n_ok);
+	watcher_trial_finish(&trial, "nokelvin_fw", "nokelvin", json_ok ? ctx.json : NULL, sum);
+#else
+	(void)json_ok;
+#endif
 	free(ctx.ws); free(ctx.words); free(ctx.iq40); free(ctx.json);
 }

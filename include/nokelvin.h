@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define NOKELVIN_RX_ONLY   1
-#define NOKELVIN_VERSION   "1.0.0"
+#define NOKELVIN_VERSION   "1.0.1"
 #define NOKELVIN_DT_S      0.100f
 #define NOKELVIN_EP_BASE   60
 #define NOKELVIN_EP_HEAT   140

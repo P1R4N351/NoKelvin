@@ -99,3 +99,21 @@ cd firmware && idf.py set-target esp32s3 build
 ```
 
 Flash layout (`firmware/build/flash_args`): `0x0` `bootloader.bin`, `0x8000` `partition-table.bin`, `0xf000` `ota_data_initial.bin`, `0x20000` `nokelvin_fw.bin` (8 MB DIO 80 MHz flash, dual-OTA `partitions.csv`).
+
+---
+
+## v1.0.1 — SenseCAP Watcher `ota_2` Trial-Slot Port (Indoor Lab)
+
+Added dual-board `SDR_BOARD=sensecap-watcher` support (`watcher_trial.{h,c}`, `watcher_trial_model.h`, `partitions_sensecap_watcher_ota2.csv`, `sdkconfig.sensecap-watcher`) with fail-closed `ota_2` auto-return (`PIRANESI_TRIAL_SLOT_AUTO_RETURN_V2`), zero `nvs_flash_erase`, and clean heater-task + `tsens` teardown before `watcher_trial_finish`. Build with:
+
+```sh
+cd firmware && idf.py -B build-watcher -DSDR_BOARD=sensecap-watcher set-target esp32s3 build
+```
+
+Live indoor lab (USB-cabled SenseCAP Watcher) capture via `watcher-vui 2.11.29` (`seq=54`, `101.0 s`, `cb_tripped=false`, auto-returned to `ota_1`, archived at `data/nokelvin_v1.0.1_watcher_zlab.json`, `4,020 B` on SD, SHA-256 `2daad5dab1e1d26e178f7c88fa156d50cd6cba53e427a2ef6abe0d74c53a4eb5`):
+
+- **Carrier lock & validity:** `1937.5 MHz` (`PCI 156`, `75` PRB `2`p FDD), `658/660` valid (`99.70%`), mean SINR `14.10 dB`, `rf_vs_time_ppb = 5.82 ppb`.
+- **Quartz calorimeter & SysID (positive):** `t_die = 52.0–54.0 °C` (`ΔT = 2.0 °C`), `sens = -11.32 ppb/°C`, `r = -0.5304`, `σ(1.0 s) = 1.060 ppb`, **`NETD(1.0 s) = 93.65 mK`** (`10.7×` finer than `1.0 °C` TSENS step), `Δy_14s = -33.18 ppb`, `Δy_ss = -130.58 ppb`, **`τ_th = 47.75 s`**, `τ_lag = 1.20 s`, `R² = 0.8941`, `RMSE = 3.50 ppb`.
+- **Manchester thermal-clock packets (null result on SenseCAP Watcher):** `pkt_0p5bps` (`active = false`, `SNR = -5.90 dB`), `pkt_1p0bps` (`active = false`, `SNR = -3.57 dB`), `null_ctrl` (`active = false`, `SNR = -6.67 dB`). Watcher's much larger board thermal mass (`τ_th = 47.75 s`) and weaker die-to-crystal coupling (`-11.32 ppb/°C`) prevented the `0.50/1.00 bps` thermal-modulation packets from exceeding the detection threshold during the `66 s` run.
+
+`nokelvin-watcher-ota2-v1.0.1.bin`: `438,992 B`, SHA-256 `ca14263de7cc965f19f4ce9e69b3ec110a78349c198521a3ce5bd084a4805b45`, `no_tx.cmake` PASS.
